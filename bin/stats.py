@@ -6,10 +6,11 @@ def F(y,demands):
     return F
 
 def E(allocations,y):
-    K = allocations.shape[0]
-    c = allocations[:,:,2]
-    E = np.sum(allocations[:,:,2]) / (np.sum(y))
-    return E
+    collected = np.sum(y)
+    if collected == 0:
+        return np.nan
+    effort = sum(np.sum(interval[:, 2]) for interval in allocations if interval.size > 0)
+    return effort/collected
 
 def B(a):
     N = a.shape[1]

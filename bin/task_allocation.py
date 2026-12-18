@@ -1,4 +1,5 @@
 import numpy as np
+import random
 import pandas as pd
 import matplotlib.pyplot as plt
 
@@ -24,8 +25,8 @@ class task_system:
         self.depots = self.rng.random((2,self.N))
         self.depots[0] = self.depots[0]*(self.bnd_upper[0]-self.bnd_lower[0]) - self.bnd_lower[0]
         self.depots[1] = self.depots[1]*(self.bnd_upper[1]-self.bnd_lower[1]) - self.bnd_lower[1]
-        self.a = np.zeros(self.N) # Robots assignments
-        self.n = np.zeros(self.N_patches) # Number of robots at each patch
+        self.a = np.zeros(self.N, dtype=int) # Robots assignments
+        self.n = np.zeros(self.N_patches, dtype=int) # Number of robots at each patch
         self.c = pd.DataFrame(np.zeros((self.N,self.N_patches))) # Costs
         self.y = np.zeros(self.N_patches) # Resources collected
 
@@ -35,6 +36,14 @@ class task_system:
             for j in range(self.N_patches):
                 c[i,j] = 0.2 + 2*np.linalg.norm(self.depots[:,i] - self.patches_pos[:,j])
         self.c = pd.DataFrame(c)
+        self.c_true = self.c.copy()
+        return self.c
+
+    def set_noise_cost(self,sigma,min_c=0.05,Z=None):
+        c = self.set_true_cost()
+        if Z is None:
+            Z = self.rng.normal(size=c.shape)
+        self.c = np.maximum(min_c,c + sigma*Z)
         return self.c
 
     def set_resources_collected(self):
@@ -66,7 +75,35 @@ def market_service_interval(s: task_system):
     while any(current_demands):
         i,j = market_bidding_round(s,current_demands,unassisgned_robots)
         y = s.set_resources_collected()
-        allocations.append([i,j,s.c.iloc[i,j-1]])
+        allocations.append([i,j,s.c_true.iloc[i,j-1]])
         resources_collected.append(y)
 
     return np.array(allocations), np.array(resources_collected), s.a
+
+def threshold_service_interval(s :task_system):
+    threshold = 0.5
+    rho = 0.2
+    w0 = 0.05
+    theta = threshold * s.c
+
+    robots = [i for i in range(s.N)]
+    s.rng.shuffle(robots)
+    for i in robots:
+        if s.rng.random() < rho:
+            j = s.a[i]
+            if j != 0:
+                s.n[j-1] -= 1
+            s.a[i] = 0
+            si = np.maximum(s.demands-s.n, 0)
+            wi = si**2 / (si**2 + theta.iloc[i]**2)
+            Z = w0 + np.sum(wi)
+            probs = [w0 / Z]
+            probs = np.append(probs, wi / Z)
+            j_new = s.rng.choice([i for i in range(s.N_patches+1)], p=probs)
+            s.a[i] = j_new
+            if j_new != 0:
+                s.n[j_new-1] += 1
+    resources_collected = s.set_resources_collected()
+    allocations = [[i, s.a[i], s.c_true.iloc[i,s.a[i]-1]]  for i in robots if s.a[i] > 0]
+    return np.array(allocations), np.array(resources_collected), s.a
+            
